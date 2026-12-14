@@ -13,6 +13,7 @@ import {
   PHASE_2_AUTO_DROP_ROW,
   PHASE_2_SCORE,
   PHASE_2_SPEEDUP,
+  PHASE_3_SCORE,
   ROTATION_KICKS,
   SOFT_DROP_INTERVAL_MS,
 } from "./constants";
@@ -22,7 +23,7 @@ import {
  * при отсутствии места для новой фигуры игра заканчивается.
  *
  * Управление: A / D — движение, W — поворот, S — ускоренное падение,
- * Пробел — мгновенный сброс вниз (и закрытие окна фазы 2),
+ * Пробел — мгновенный сброс вниз (и закрытие окна фазы),
  * R / Enter — начать заново, P / Esc — пауза и продолжение.
  *
  * Сцена-координатор: связывает модель (Board), ввод (InputController),
@@ -42,9 +43,10 @@ export class GameScene extends Phaser.Scene {
 
   private isGameOver = false;
   private isPaused = false;
-  private isPhase2 = false;
-  /** Открыто окно-объяснение о начале второй фазы: игра замирает. */
-  private isPhase2DialogOpen = false;
+  /** Текущая фаза: 1 — базовая, 2 — ускорение и автосброс, 3 — только ускорение. */
+  private phase = 1;
+  /** Открыто окно-объяснение о начале новой фазы: игра замирает. */
+  private isPhaseDialogOpen = false;
   private dropTimer = 0;
   /** Остаток короткой паузы после сборки линии (0 — паузы нет). */
   private lineClearPauseTimer = 0;
@@ -71,7 +73,7 @@ export class GameScene extends Phaser.Scene {
       onHardDrop: () => this.hardDrop(),
       onRestart: () => this.restart(),
       onTogglePause: () => this.togglePause(),
-      onClosePhase2Dialog: () => this.closePhase2Dialog(),
+      onClosePhaseDialog: () => this.closePhaseDialog(),
     };
 
     this.inputController = new InputController(this, callbacks);
@@ -80,7 +82,7 @@ export class GameScene extends Phaser.Scene {
     // Первичная раскладка под текущий размер окна.
     this.rebuildLayout(this.scale.width, this.scale.height);
 
-    // На телефоне тап закрывает окна (пауза/конец игры/фаза 2).
+    // На телефоне тап закрывает окна (пауза/конец игры/фаза).
     this.input.on("pointerdown", this.handlePointerDown, this);
 
     // При изменении размера окна/экрана пересобираем макет.
@@ -98,8 +100,8 @@ export class GameScene extends Phaser.Scene {
    * перезапускает игру после проигрыша. Пауза управляется кнопкой паузы.
    */
   private handlePointerDown(): void {
-    if (this.isPhase2DialogOpen) {
-      this.closePhase2Dialog();
+    if (this.isPhaseDialogOpen) {
+      this.closePhaseDialog();
     } else if (this.isGameOver) {
       this.restart();
     }
@@ -126,8 +128,8 @@ export class GameScene extends Phaser.Scene {
   private syncUi(): void {
     this.uiRenderer.setScore(this.board.score);
 
-    if (this.isPhase2) this.uiRenderer.showPhase2();
-    else this.uiRenderer.hidePhase2();
+    if (this.phase > 1) this.uiRenderer.showPhaseLabel(this.phase);
+    else this.uiRenderer.hidePhaseLabel();
 
     if (this.isGameOver) this.uiRenderer.showGameOver(this.board.score);
     else this.uiRenderer.hideGameOver();
@@ -135,22 +137,22 @@ export class GameScene extends Phaser.Scene {
     if (this.isPaused) this.uiRenderer.showPause();
     else this.uiRenderer.hidePause();
 
-    if (this.isPhase2DialogOpen) this.uiRenderer.showPhase2Dialog();
-    else this.uiRenderer.hidePhase2Dialog();
+    if (this.isPhaseDialogOpen) this.uiRenderer.showPhaseDialog(this.phase);
+    else this.uiRenderer.hidePhaseDialog();
 
     this.touchController.setPaused(this.isPaused);
   }
 
   update(_time: number, delta: number): void {
-    this.inputController.update(delta, this.isPaused, this.isPhase2DialogOpen);
+    this.inputController.update(delta, this.isPaused, this.isPhaseDialogOpen);
     this.touchController.update(
       delta,
-      !this.isPaused && !this.isGameOver && !this.isPhase2DialogOpen,
+      !this.isPaused && !this.isGameOver && !this.isPhaseDialogOpen,
     );
 
-    // Во время паузы, game over и открытого окна фазы 2 игровое состояние
+    // Во время паузы, game over и открытого окна фазы игровое состояние
     // не меняется: таймер падения не тикает, движения и спавн не выполняются.
-    if (this.isPaused || this.isGameOver || this.isPhase2DialogOpen) return;
+    if (this.isPaused || this.isGameOver || this.isPhaseDialogOpen) return;
 
     // Короткая пауза после сборки линии: поле «замирает», чтобы игрок
     // успел заметить результат. Новая фигура появится по её окончании.
@@ -166,8 +168,9 @@ export class GameScene extends Phaser.Scene {
 
     this.handleGravity(delta);
 
-    // Вторая фаза: фигура мгновенно сбрасывается, достигнув 6-й строки сверху.
-    if (this.piece && this.isPhase2 && this.piece.y >= PHASE_2_AUTO_DROP_ROW) {
+    // Вторая фаза: фигура мгновенно сбрасывается, достигнув заданной строки.
+    // Третья фаза автосброс отключает — фигурой снова управляет игрок.
+    if (this.piece && this.phase === 2 && this.piece.y >= PHASE_2_AUTO_DROP_ROW) {
       this.hardDrop();
     }
   }
@@ -188,7 +191,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private handleGravity(delta: number): void {
-    const speedup = this.isPhase2 ? PHASE_2_SPEEDUP : 1;
+    // Со второй фазы падение ускоряется; третья фаза сохраняет эту скорость.
+    const speedup = this.phase >= 2 ? PHASE_2_SPEEDUP : 1;
     const interval =
       (this.inputController.isSoftDropDown()
         ? SOFT_DROP_INTERVAL_MS
@@ -203,7 +207,7 @@ export class GameScene extends Phaser.Scene {
   // --- Пауза ------------------------------------------------------------
 
   private togglePause(): void {
-    if (this.isGameOver || this.isPhase2DialogOpen) return;
+    if (this.isGameOver || this.isPhaseDialogOpen) return;
 
     this.isPaused = !this.isPaused;
     this.inputController.reset();
@@ -216,19 +220,19 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  // --- Окно начала второй фазы ------------------------------------------
+  // --- Окно начала новой фазы -------------------------------------------
 
-  private openPhase2Dialog(): void {
-    this.isPhase2DialogOpen = true;
-    this.uiRenderer.showPhase2();
-    this.uiRenderer.showPhase2Dialog();
+  private openPhaseDialog(): void {
+    this.isPhaseDialogOpen = true;
+    this.uiRenderer.showPhaseLabel(this.phase);
+    this.uiRenderer.showPhaseDialog(this.phase);
   }
 
-  private closePhase2Dialog(): void {
-    if (!this.isPhase2DialogOpen) return;
+  private closePhaseDialog(): void {
+    if (!this.isPhaseDialogOpen) return;
 
-    this.isPhase2DialogOpen = false;
-    this.uiRenderer.hidePhase2Dialog();
+    this.isPhaseDialogOpen = false;
+    this.uiRenderer.hidePhaseDialog();
   }
 
   // --- Действия с фигурой ---------------------------------------------
@@ -291,11 +295,15 @@ export class GameScene extends Phaser.Scene {
     if (cleared > 0) {
       this.uiRenderer.setScore(this.board.score);
 
-      // Переход во вторую фазу по достижении порога очков:
+      // Переход в следующую фазу по достижении порога очков:
       // показываем окно с объяснением, игра замирает до нажатия пробела.
-      if (!this.isPhase2 && this.board.score >= PHASE_2_SCORE) {
-        this.isPhase2 = true;
-        this.openPhase2Dialog();
+      // Фаза 3 важнее: если одним ходом перескочили оба порога, берём её.
+      if (this.phase < 3 && this.board.score >= PHASE_3_SCORE) {
+        this.phase = 3;
+        this.openPhaseDialog();
+      } else if (this.phase < 2 && this.board.score >= PHASE_2_SCORE) {
+        this.phase = 2;
+        this.openPhaseDialog();
       }
     }
 
@@ -328,8 +336,8 @@ export class GameScene extends Phaser.Scene {
     resetPieceBag();
     this.isGameOver = false;
     this.isPaused = false;
-    this.isPhase2 = false;
-    this.isPhase2DialogOpen = false;
+    this.phase = 1;
+    this.isPhaseDialogOpen = false;
     this.piece = null;
     this.dropTimer = 0;
     this.lineClearPauseTimer = 0;
@@ -339,8 +347,8 @@ export class GameScene extends Phaser.Scene {
     this.uiRenderer.setScore(0);
     this.uiRenderer.hideGameOver();
     this.uiRenderer.hidePause();
-    this.uiRenderer.hidePhase2();
-    this.uiRenderer.hidePhase2Dialog();
+    this.uiRenderer.hidePhaseLabel();
+    this.uiRenderer.hidePhaseDialog();
 
     this.spawnPiece();
   }

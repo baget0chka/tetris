@@ -57,9 +57,9 @@ export const UI_FONT_SIZE = {
   gameOverHint: 16,
   pauseTitle: 32,
   pauseHint: 16,
-  phase2Title: 32,
-  phase2Body: 18,
-  phase2Hint: 16,
+  phaseDialogTitle: 32,
+  phaseDialogBody: 18,
+  phaseDialogHint: 16,
 } as const;
 
 /**

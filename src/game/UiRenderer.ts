@@ -14,9 +14,9 @@ const GAME_OVER_HINT_COLOR = "#cbd5e1";
 const PAUSE_PANEL_COLOR = 0x334155;
 const PAUSE_TITLE_COLOR = "#fbbf24";
 const PAUSE_HINT_COLOR = "#cbd5e1";
-const PHASE_2_TEXT_COLOR = "#fbbf24";
-const PHASE_2_PANEL_COLOR = 0x334155;
-const PHASE_2_HINT_COLOR = "#cbd5e1";
+const PHASE_LABEL_COLOR = "#fbbf24";
+const PHASE_DIALOG_PANEL_COLOR = 0x334155;
+const PHASE_DIALOG_HINT_COLOR = "#cbd5e1";
 
 const FONT_FAMILY = "system-ui, sans-serif";
 
@@ -33,24 +33,41 @@ const HINT_TEXT =
 const GAME_OVER_HINT_KEYBOARD = "R или Enter — начать заново";
 const GAME_OVER_HINT_TOUCH = "Коснитесь экрана";
 const PAUSE_HINT_KEYBOARD = "P или Esc — продолжить";
-const PHASE_2_HINT_KEYBOARD = "Пробел — продолжить";
-const PHASE_2_HINT_TOUCH = "Коснитесь экрана";
+const PHASE_DIALOG_HINT_KEYBOARD = "Пробел — продолжить";
+const PHASE_DIALOG_HINT_TOUCH = "Коснитесь экрана";
 
 /** Базовые размеры панелей при масштабе 1. */
 const GAME_OVER_PANEL = { width: 380, height: 200 };
 const PAUSE_PANEL = { width: 300, height: 140 };
-const PHASE_2_PANEL = { width: 400, height: 240 };
+const PHASE_DIALOG_PANEL = { width: 400, height: 240 };
 
 /** Вертикальные позиции строк панели как доля от её высоты. */
 const GAME_OVER_ROWS = { title: -0.28, score: -0.05, hint: 0.22 };
 const PAUSE_ROWS = { title: -0.25, hint: 0.18 };
-const PHASE_2_ROWS = { title: -0.35, body: -0.02, hint: 0.33 };
+const PHASE_DIALOG_ROWS = { title: -0.35, body: -0.02, hint: 0.33 };
 
 type FontSizer = (size: number) => number;
 
+/** Пояснение в окне фазы: для второй и третьей фаз текст отличается. */
+function phaseDialogBody(phase: number): string {
+  if (phase >= 3) {
+    return (
+      "Скорость падения такая же, как во 2 фазе,\n" +
+      "но автосброс отключён: управляйте\n" +
+      "фигурой вручную, как в 1 фазе."
+    );
+  }
+  return (
+    `Фигуры падают в ${PHASE_2_SPEEDUP} раза быстрее.\n` +
+    `Дойдя до ${PHASE_2_AUTO_DROP_ROW}-й линии сверху,\n` +
+    "фигура сразу сбрасывается вниз."
+  );
+}
+
 /**
  * Статичные элементы интерфейса: заголовок, счёт, подсказка
- * по управлению, панели «Игра окончена», «Пауза» и «Фаза 2».
+ * по управлению, метка текущей фазы, панели «Игра окончена», «Пауза»
+ * и окно-объяснение при переходе в новую фазу.
  *
  * Раскладка берётся из Layout: на широких экранах элементы стоят в левой
  * колонке, на телефонах — вертикально (заголовок сверху, подсказка снизу).
@@ -60,7 +77,7 @@ type FontSizer = (size: number) => number;
 export class UiRenderer {
   private objects: Phaser.GameObjects.GameObject[] = [];
   private scoreText!: Phaser.GameObjects.Text;
-  private phaseText!: Phaser.GameObjects.Text;
+  private phaseLabel!: Phaser.GameObjects.Text;
   private gameOverPanel!: Phaser.GameObjects.Rectangle;
   private gameOverTitle!: Phaser.GameObjects.Text;
   private gameOverScoreText!: Phaser.GameObjects.Text;
@@ -70,10 +87,10 @@ export class UiRenderer {
   private pauseHint!: Phaser.GameObjects.Text;
   /** Показывать ли подсказку паузы (на сенсорных экранах — нет). */
   private pauseHintEnabled = true;
-  private phase2Panel!: Phaser.GameObjects.Rectangle;
-  private phase2Title!: Phaser.GameObjects.Text;
-  private phase2Body!: Phaser.GameObjects.Text;
-  private phase2Hint!: Phaser.GameObjects.Text;
+  private phaseDialogPanel!: Phaser.GameObjects.Rectangle;
+  private phaseDialogTitle!: Phaser.GameObjects.Text;
+  private phaseDialogBody!: Phaser.GameObjects.Text;
+  private phaseDialogHint!: Phaser.GameObjects.Text;
 
   constructor(private readonly scene: Phaser.Scene) {}
 
@@ -119,12 +136,12 @@ export class UiRenderer {
         .setOrigin(0.5, 0),
     );
 
-    this.phaseText = this.track(
+    this.phaseLabel = this.track(
       this.scene.add
-        .text(layout.headerCenterX, layout.phaseY, "ФАЗА 2", {
+        .text(layout.headerCenterX, layout.phaseY, "", {
           fontFamily: FONT_FAMILY,
           fontSize: `${font(UI_FONT_SIZE.phase)}px`,
-          color: PHASE_2_TEXT_COLOR,
+          color: PHASE_LABEL_COLOR,
         })
         .setOrigin(0.5, 0)
         .setVisible(false),
@@ -148,7 +165,7 @@ export class UiRenderer {
 
     this.createGameOver(layout, font);
     this.createPause(layout, font);
-    this.createPhase2(layout, font);
+    this.createPhaseDialog(layout, font);
   }
 
   private createGameOver(layout: Layout, font: FontSizer): void {
@@ -233,58 +250,51 @@ export class UiRenderer {
     this.setPauseVisible(false);
   }
 
-  private createPhase2(layout: Layout, font: FontSizer): void {
+  private createPhaseDialog(layout: Layout, font: FontSizer): void {
     const cx = layout.width / 2;
     const cy = layout.height / 2;
     const width = Math.min(
-      PHASE_2_PANEL.width * layout.uiScale,
+      PHASE_DIALOG_PANEL.width * layout.uiScale,
       layout.width - SCREEN_MARGIN * 2,
     );
-    const height = PHASE_2_PANEL.height * layout.uiScale;
+    const height = PHASE_DIALOG_PANEL.height * layout.uiScale;
     const hint = layout.showControls
-      ? PHASE_2_HINT_TOUCH
-      : PHASE_2_HINT_KEYBOARD;
+      ? PHASE_DIALOG_HINT_TOUCH
+      : PHASE_DIALOG_HINT_KEYBOARD;
 
-    this.phase2Panel = this.track(
-      this.scene.add.rectangle(cx, cy, width, height, PHASE_2_PANEL_COLOR),
+    this.phaseDialogPanel = this.track(
+      this.scene.add.rectangle(cx, cy, width, height, PHASE_DIALOG_PANEL_COLOR),
     );
-    this.phase2Title = this.track(
+    this.phaseDialogTitle = this.track(
       this.scene.add
-        .text(cx, cy + height * PHASE_2_ROWS.title, "ФАЗА 2", {
+        .text(cx, cy + height * PHASE_DIALOG_ROWS.title, "", {
           fontFamily: FONT_FAMILY,
-          fontSize: `${font(UI_FONT_SIZE.phase2Title)}px`,
+          fontSize: `${font(UI_FONT_SIZE.phaseDialogTitle)}px`,
           color: PAUSE_TITLE_COLOR,
         })
         .setOrigin(0.5),
     );
-    this.phase2Body = this.track(
+    this.phaseDialogBody = this.track(
       this.scene.add
-        .text(
-          cx,
-          cy + height * PHASE_2_ROWS.body,
-          `Фигуры падают в ${PHASE_2_SPEEDUP} раза быстрее.\n` +
-            `Дойдя до ${PHASE_2_AUTO_DROP_ROW}-й линии сверху,\n` +
-            "фигура сразу сбрасывается вниз.",
-          {
-            fontFamily: FONT_FAMILY,
-            fontSize: `${font(UI_FONT_SIZE.phase2Body)}px`,
-            color: TEXT_COLOR,
-            align: "center",
-          },
-        )
+        .text(cx, cy + height * PHASE_DIALOG_ROWS.body, "", {
+          fontFamily: FONT_FAMILY,
+          fontSize: `${font(UI_FONT_SIZE.phaseDialogBody)}px`,
+          color: TEXT_COLOR,
+          align: "center",
+        })
         .setOrigin(0.5),
     );
-    this.phase2Hint = this.track(
+    this.phaseDialogHint = this.track(
       this.scene.add
-        .text(cx, cy + height * PHASE_2_ROWS.hint, hint, {
+        .text(cx, cy + height * PHASE_DIALOG_ROWS.hint, hint, {
           fontFamily: FONT_FAMILY,
-          fontSize: `${font(UI_FONT_SIZE.phase2Hint)}px`,
-          color: PHASE_2_HINT_COLOR,
+          fontSize: `${font(UI_FONT_SIZE.phaseDialogHint)}px`,
+          color: PHASE_DIALOG_HINT_COLOR,
         })
         .setOrigin(0.5),
     );
 
-    this.setPhase2DialogVisible(false);
+    this.setPhaseDialogVisible(false);
   }
 
   setScore(score: number): void {
@@ -322,26 +332,31 @@ export class UiRenderer {
     this.pauseHint.setVisible(visible && this.pauseHintEnabled);
   }
 
-  showPhase2(): void {
-    this.phaseText.setVisible(true);
+  /** Показывает метку текущей фазы (например, «ФАЗА 3»). */
+  showPhaseLabel(phase: number): void {
+    this.phaseLabel.setText(`ФАЗА ${phase}`);
+    this.phaseLabel.setVisible(true);
   }
 
-  hidePhase2(): void {
-    this.phaseText.setVisible(false);
+  hidePhaseLabel(): void {
+    this.phaseLabel.setVisible(false);
   }
 
-  showPhase2Dialog(): void {
-    this.setPhase2DialogVisible(true);
+  /** Открывает окно-объяснение фазы с текстом, зависящим от её номера. */
+  showPhaseDialog(phase: number): void {
+    this.phaseDialogTitle.setText(`ФАЗА ${phase}`);
+    this.phaseDialogBody.setText(phaseDialogBody(phase));
+    this.setPhaseDialogVisible(true);
   }
 
-  hidePhase2Dialog(): void {
-    this.setPhase2DialogVisible(false);
+  hidePhaseDialog(): void {
+    this.setPhaseDialogVisible(false);
   }
 
-  private setPhase2DialogVisible(visible: boolean): void {
-    this.phase2Panel.setVisible(visible);
-    this.phase2Title.setVisible(visible);
-    this.phase2Body.setVisible(visible);
-    this.phase2Hint.setVisible(visible);
+  private setPhaseDialogVisible(visible: boolean): void {
+    this.phaseDialogPanel.setVisible(visible);
+    this.phaseDialogTitle.setVisible(visible);
+    this.phaseDialogBody.setVisible(visible);
+    this.phaseDialogHint.setVisible(visible);
   }
 }
