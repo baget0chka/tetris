@@ -10,6 +10,7 @@ import {
 const TITLE_COLOR = "#38bdf8";
 const TEXT_COLOR = "#ffffff";
 const HINT_COLOR = "#94a3b8";
+const HINT_BACKGROUND_COLOR = "#334155";
 const GAME_OVER_PANEL_COLOR = 0x334155;
 const GAME_OVER_TITLE_COLOR = "#f87171";
 const GAME_OVER_HINT_COLOR = "#cbd5e1";
@@ -81,6 +82,9 @@ export class UiRenderer {
           fontFamily: "system-ui, sans-serif",
           fontSize: "16px",
           color: HINT_COLOR,
+          backgroundColor: HINT_BACKGROUND_COLOR,
+          padding: { x: 14, y: 10 },
+          align: "center",
         },
       )
       .setOrigin(0.5, 1);
