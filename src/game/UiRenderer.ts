@@ -29,6 +29,13 @@ const HINT_TEXT =
   "P / Esc — пауза\n" +
   "R / Enter — заново";
 
+/** Подписи панелей: на сенсорных экранах — без упоминания клавиш. */
+const GAME_OVER_HINT_KEYBOARD = "R или Enter — начать заново";
+const GAME_OVER_HINT_TOUCH = "Коснитесь экрана";
+const PAUSE_HINT_KEYBOARD = "P или Esc — продолжить";
+const PHASE_2_HINT_KEYBOARD = "Пробел — продолжить";
+const PHASE_2_HINT_TOUCH = "Коснитесь экрана";
+
 /** Базовые размеры панелей при масштабе 1. */
 const GAME_OVER_PANEL = { width: 380, height: 200 };
 const PAUSE_PANEL = { width: 300, height: 140 };
@@ -47,6 +54,7 @@ type FontSizer = (size: number) => number;
  *
  * Раскладка берётся из Layout: на широких экранах элементы стоят в левой
  * колонке, на телефонах — вертикально (заголовок сверху, подсказка снизу).
+ * На сенсорных экранах подписи панелей не упоминают клавиатуру.
  * При изменении размера окна элементы пересобираются методом rebuild().
  */
 export class UiRenderer {
@@ -60,6 +68,8 @@ export class UiRenderer {
   private pausePanel!: Phaser.GameObjects.Rectangle;
   private pauseTitle!: Phaser.GameObjects.Text;
   private pauseHint!: Phaser.GameObjects.Text;
+  /** Показывать ли подсказку паузы (на сенсорных экранах — нет). */
+  private pauseHintEnabled = true;
   private phase2Panel!: Phaser.GameObjects.Rectangle;
   private phase2Title!: Phaser.GameObjects.Text;
   private phase2Body!: Phaser.GameObjects.Text;
@@ -120,19 +130,21 @@ export class UiRenderer {
         .setVisible(false),
     );
 
-    // Подсказка по управлению.
-    this.track(
-      this.scene.add
-        .text(layout.hintCenterX, layout.hintBottom, HINT_TEXT, {
-          fontFamily: FONT_FAMILY,
-          fontSize: `${Math.round(layout.hintFontSize)}px`,
-          color: HINT_COLOR,
-          backgroundColor: HINT_BACKGROUND_COLOR,
-          padding: { x: 14, y: 10 },
-          align: "center",
-        })
-        .setOrigin(0.5, 1),
-    );
+    // Подсказка по управлению. На телефоне её место занимают экранные кнопки.
+    if (!layout.showControls) {
+      this.track(
+        this.scene.add
+          .text(layout.hintCenterX, layout.hintBottom, HINT_TEXT, {
+            fontFamily: FONT_FAMILY,
+            fontSize: `${Math.round(layout.hintFontSize)}px`,
+            color: HINT_COLOR,
+            backgroundColor: HINT_BACKGROUND_COLOR,
+            padding: { x: 14, y: 10 },
+            align: "center",
+          })
+          .setOrigin(0.5, 1),
+      );
+    }
 
     this.createGameOver(layout, font);
     this.createPause(layout, font);
@@ -147,6 +159,9 @@ export class UiRenderer {
       layout.width - SCREEN_MARGIN * 2,
     );
     const height = GAME_OVER_PANEL.height * layout.uiScale;
+    const hint = layout.showControls
+      ? GAME_OVER_HINT_TOUCH
+      : GAME_OVER_HINT_KEYBOARD;
 
     this.gameOverPanel = this.track(
       this.scene.add.rectangle(cx, cy, width, height, GAME_OVER_PANEL_COLOR),
@@ -171,16 +186,11 @@ export class UiRenderer {
     );
     this.gameOverHint = this.track(
       this.scene.add
-        .text(
-          cx,
-          cy + height * GAME_OVER_ROWS.hint,
-          "R или Enter — начать заново",
-          {
-            fontFamily: FONT_FAMILY,
-            fontSize: `${font(UI_FONT_SIZE.gameOverHint)}px`,
-            color: GAME_OVER_HINT_COLOR,
-          },
-        )
+        .text(cx, cy + height * GAME_OVER_ROWS.hint, hint, {
+          fontFamily: FONT_FAMILY,
+          fontSize: `${font(UI_FONT_SIZE.gameOverHint)}px`,
+          color: GAME_OVER_HINT_COLOR,
+        })
         .setOrigin(0.5),
     );
 
@@ -210,13 +220,15 @@ export class UiRenderer {
     );
     this.pauseHint = this.track(
       this.scene.add
-        .text(cx, cy + height * PAUSE_ROWS.hint, "P или Esc — продолжить", {
+        .text(cx, cy + height * PAUSE_ROWS.hint, PAUSE_HINT_KEYBOARD, {
           fontFamily: FONT_FAMILY,
           fontSize: `${font(UI_FONT_SIZE.pauseHint)}px`,
           color: PAUSE_HINT_COLOR,
         })
         .setOrigin(0.5),
     );
+    // На сенсорных экранах подсказку паузы не показываем.
+    this.pauseHintEnabled = !layout.showControls;
 
     this.setPauseVisible(false);
   }
@@ -229,6 +241,9 @@ export class UiRenderer {
       layout.width - SCREEN_MARGIN * 2,
     );
     const height = PHASE_2_PANEL.height * layout.uiScale;
+    const hint = layout.showControls
+      ? PHASE_2_HINT_TOUCH
+      : PHASE_2_HINT_KEYBOARD;
 
     this.phase2Panel = this.track(
       this.scene.add.rectangle(cx, cy, width, height, PHASE_2_PANEL_COLOR),
@@ -261,7 +276,7 @@ export class UiRenderer {
     );
     this.phase2Hint = this.track(
       this.scene.add
-        .text(cx, cy + height * PHASE_2_ROWS.hint, "Пробел — продолжить", {
+        .text(cx, cy + height * PHASE_2_ROWS.hint, hint, {
           fontFamily: FONT_FAMILY,
           fontSize: `${font(UI_FONT_SIZE.phase2Hint)}px`,
           color: PHASE_2_HINT_COLOR,
@@ -304,7 +319,7 @@ export class UiRenderer {
   private setPauseVisible(visible: boolean): void {
     this.pausePanel.setVisible(visible);
     this.pauseTitle.setVisible(visible);
-    this.pauseHint.setVisible(visible);
+    this.pauseHint.setVisible(visible && this.pauseHintEnabled);
   }
 
   showPhase2(): void {

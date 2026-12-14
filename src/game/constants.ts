@@ -8,6 +8,7 @@ export const ROWS = 20;
 export const FALL_INTERVAL_MS = 600; // шаг свободного падения
 export const SOFT_DROP_INTERVAL_MS = 50; // шаг падения при зажатой клавише S
 export const MOVE_REPEAT_MS = 90; // повтор движения влево/вправо при удержании
+export const MOVE_HOLD_DELAY_MS = 250; // пауза перед автоповтором (сенсорные кнопки)
 export const LINE_SCORES = [0, 100, 300, 500, 800]; // очки за 1..4 линии за раз
 export const LINE_CLEAR_PAUSE_MS = 1000; // замирание поля после сборки линии
 

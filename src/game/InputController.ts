@@ -5,6 +5,8 @@ import { MOVE_REPEAT_MS } from "./constants";
 export interface InputCallbacks {
   onMove: (direction: number) => void;
   onRotate: () => void;
+  /** Мягкое падение: сдвиг фигуры на одну клетку вниз (экранная кнопка «вниз»). */
+  onSoftDrop: () => void;
   onHardDrop: () => void;
   onRestart: () => void;
   onTogglePause: () => void;

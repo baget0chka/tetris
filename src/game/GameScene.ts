@@ -2,7 +2,8 @@ import Phaser from "phaser";
 import { Board } from "./Board";
 import { BoardRenderer } from "./BoardRenderer";
 import { UiRenderer } from "./UiRenderer";
-import { InputController } from "./InputController";
+import { InputController, InputCallbacks } from "./InputController";
+import { TouchController } from "./TouchController";
 import { computeLayout } from "./layout";
 import { createPiece, resetPieceBag } from "./PieceFactory";
 import { ActivePiece, rotateClockwise } from "./tetrominoes";
@@ -32,6 +33,10 @@ export class GameScene extends Phaser.Scene {
   private boardRenderer!: BoardRenderer;
   private uiRenderer!: UiRenderer;
   private inputController!: InputController;
+  private touchController!: TouchController;
+
+  /** Есть ли на устройстве сенсорный ввод (телефон/планшет). */
+  private hasTouch = false;
 
   private piece: ActivePiece | null = null;
 
@@ -56,25 +61,48 @@ export class GameScene extends Phaser.Scene {
     this.boardRenderer = new BoardRenderer(this);
     this.uiRenderer = new UiRenderer(this);
 
-    // Первичная раскладка под текущий размер окна.
-    this.rebuildLayout(this.scale.width, this.scale.height);
+    // Сенсорный ввод: на телефоне показываем экранные кнопки.
+    this.hasTouch = navigator.maxTouchPoints > 0;
 
-    this.inputController = new InputController(this, {
+    const callbacks: InputCallbacks = {
       onMove: (direction) => this.movePiece(direction),
       onRotate: () => this.rotatePiece(),
+      onSoftDrop: () => this.softDropStep(),
       onHardDrop: () => this.hardDrop(),
       onRestart: () => this.restart(),
       onTogglePause: () => this.togglePause(),
       onClosePhase2Dialog: () => this.closePhase2Dialog(),
-    });
+    };
+
+    this.inputController = new InputController(this, callbacks);
+    this.touchController = new TouchController(this, callbacks);
+
+    // Первичная раскладка под текущий размер окна.
+    this.rebuildLayout(this.scale.width, this.scale.height);
+
+    // На телефоне тап закрывает окна (пауза/конец игры/фаза 2).
+    this.input.on("pointerdown", this.handlePointerDown, this);
 
     // При изменении размера окна/экрана пересобираем макет.
     this.scale.on("resize", this.handleResize, this);
     this.events.once("shutdown", () => {
       this.scale.off("resize", this.handleResize, this);
+      this.input.off("pointerdown", this.handlePointerDown, this);
     });
 
     this.spawnPiece();
+  }
+
+  /**
+   * Тап по экрану на сенсорном устройстве: закрывает окно фазы 2 и
+   * перезапускает игру после проигрыша. Пауза управляется кнопкой паузы.
+   */
+  private handlePointerDown(): void {
+    if (this.isPhase2DialogOpen) {
+      this.closePhase2Dialog();
+    } else if (this.isGameOver) {
+      this.restart();
+    }
   }
 
   private handleResize(gameSize: Phaser.Structs.Size): void {
@@ -86,9 +114,10 @@ export class GameScene extends Phaser.Scene {
    * восстанавливает текущее состояние (счёт, панели, фазу).
    */
   private rebuildLayout(width: number, height: number): void {
-    const layout = computeLayout(width, height);
+    const layout = computeLayout(width, height, this.hasTouch);
     this.boardRenderer.rebuild(layout);
     this.uiRenderer.rebuild(layout);
+    this.touchController.rebuild(layout);
     this.boardRenderer.draw(this.board, this.piece);
     this.syncUi();
   }
@@ -108,10 +137,16 @@ export class GameScene extends Phaser.Scene {
 
     if (this.isPhase2DialogOpen) this.uiRenderer.showPhase2Dialog();
     else this.uiRenderer.hidePhase2Dialog();
+
+    this.touchController.setPaused(this.isPaused);
   }
 
   update(_time: number, delta: number): void {
     this.inputController.update(delta, this.isPaused, this.isPhase2DialogOpen);
+    this.touchController.update(
+      delta,
+      !this.isPaused && !this.isGameOver && !this.isPhase2DialogOpen,
+    );
 
     // Во время паузы, game over и открытого окна фазы 2 игровое состояние
     // не меняется: таймер падения не тикает, движения и спавн не выполняются.
@@ -172,6 +207,7 @@ export class GameScene extends Phaser.Scene {
 
     this.isPaused = !this.isPaused;
     this.inputController.reset();
+    this.touchController.setPaused(this.isPaused);
 
     if (this.isPaused) {
       this.uiRenderer.showPause();
@@ -218,6 +254,12 @@ export class GameScene extends Phaser.Scene {
         return;
       }
     }
+  }
+
+  /** Мягкое падение: сдвиг фигуры ровно на одну клетку вниз. */
+  private softDropStep(): void {
+    if (this.isGameOver || !this.piece) return;
+    this.stepDown();
   }
 
   private stepDown(): void {
@@ -292,6 +334,7 @@ export class GameScene extends Phaser.Scene {
     this.dropTimer = 0;
     this.lineClearPauseTimer = 0;
     this.inputController.reset();
+    this.touchController.reset();
 
     this.uiRenderer.setScore(0);
     this.uiRenderer.hideGameOver();

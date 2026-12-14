@@ -31,12 +31,27 @@ const HINT_LINE_COUNT = 6;
 /** Дополнительный зазор между полем и панелями интерфейса. */
 const UI_GAP = 8;
 
+// --- Сенсорное управление --------------------------------------------
+
+/** Число кнопок движения на панели (совпадает со списком в TouchController). */
+const CONTROL_COUNT = 5;
+/** Зазор между кнопками движения, px. */
+const CONTROL_GAP = 12;
+/** Пределы размера кнопки движения, px. */
+const CONTROL_BUTTON_MIN = 44;
+const CONTROL_BUTTON_MAX = 72;
+/** Размер кнопки в правом верхнем углу (пауза/ресет), px. */
+const CORNER_BUTTON_SIZE = 48;
+/** Зазор между кнопками в правом верхнем углу, px. */
+const CORNER_BUTTON_GAP = 12;
+
 /** Базовые размеры шрифтов интерфейса при масштабе 1. */
 export const UI_FONT_SIZE = {
   title: 34,
   score: 22,
   phase: 22,
   hint: 16,
+  touchButton: 26,
   gameOverTitle: 28,
   gameOverScore: 22,
   gameOverHint: 16,
@@ -76,6 +91,24 @@ export interface Layout {
   hintCenterX: number;
   hintBottom: number;
   hintFontSize: number;
+
+  /** true — на телефоне с сенсорным экраном показываем кнопки управления. */
+  showControls: boolean;
+  /** Панель кнопок движения (внизу экрана). */
+  controlsCenterX: number;
+  controlsCenterY: number;
+  controlsButtonSize: number;
+  controlsGap: number;
+  /** Кнопка паузы (правый верхний угол). */
+  showPauseButton: boolean;
+  pauseButtonX: number;
+  pauseButtonY: number;
+  pauseButtonSize: number;
+  /** Кнопка ресета (левее кнопки паузы). */
+  showResetButton: boolean;
+  resetButtonX: number;
+  resetButtonY: number;
+  resetButtonSize: number;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -87,12 +120,20 @@ function clamp(value: number, min: number, max: number): number {
  *
  * На широких экранах и планшетах интерфейс уходит в левую колонку, как и раньше.
  * На телефонах и узких экранах вёрстка перестраивается вертикально: заголовок
- * и счёт сверху, поле в центре, подсказка по управлению снизу.
+ * и счёт сверху, поле в центре, снизу — подсказка или кнопки управления.
  *
  * Размер клетки поля вычисляется из свободного места (а не масштабированием
  * готовой картинки), поэтому на любом экране поле занимает максимум места.
+ *
+ * @param hasTouch есть ли на устройстве сенсорный ввод: тогда на телефоне
+ * подсказку по клавиатуре заменяют экранные кнопки, а сверху появляются
+ * кнопки паузы и ресета.
  */
-export function computeLayout(width: number, height: number): Layout {
+export function computeLayout(
+  width: number,
+  height: number,
+  hasTouch = false,
+): Layout {
   const uiScale = clamp(
     Math.min(width, height) / UI_SCALE_REFERENCE,
     UI_SCALE_MIN,
@@ -122,6 +163,8 @@ export function computeLayout(width: number, height: number): Layout {
   const compact =
     Math.min(width, height) < PHONE_MAX_SIZE || sideSpace < requiredSideWidth;
 
+  const headerCenterX = Math.round(width / 2);
+
   if (!compact) {
     const boardWidth = sideBoardWidth;
     const boardHeight = ROWS * sideCellSize;
@@ -145,12 +188,35 @@ export function computeLayout(width: number, height: number): Layout {
       hintCenterX: Math.round(boardX / 2),
       hintBottom: height - SCREEN_MARGIN,
       hintFontSize,
+      showControls: false,
+      controlsCenterX: headerCenterX,
+      controlsCenterY: height - SCREEN_MARGIN,
+      controlsButtonSize: 0,
+      controlsGap: CONTROL_GAP,
+      showPauseButton: false,
+      pauseButtonX: 0,
+      pauseButtonY: 0,
+      pauseButtonSize: 0,
+      showResetButton: false,
+      resetButtonX: 0,
+      resetButtonY: 0,
+      resetButtonSize: 0,
     };
   }
 
-  // Вертикальная вёрстка: заголовок сверху, подсказка снизу, поле между ними.
+  // На телефоне с сенсорным вводом вместо подсказки — кнопки движения.
+  const showControls = hasTouch;
+  const buttonSize = clamp(
+    (width - SCREEN_MARGIN * 2 - CONTROL_GAP * (CONTROL_COUNT - 1)) /
+      CONTROL_COUNT,
+    CONTROL_BUTTON_MIN,
+    CONTROL_BUTTON_MAX,
+  );
+
+  const footerHeight = showControls
+    ? buttonSize + SCREEN_MARGIN + UI_GAP
+    : hintHeight + SCREEN_MARGIN + UI_GAP;
   const headerHeight = headerBlockHeight + SCREEN_MARGIN + UI_GAP;
-  const footerHeight = hintHeight + SCREEN_MARGIN + UI_GAP;
   const availableWidth = width - SCREEN_MARGIN * 2;
   const availableHeight = height - headerHeight - footerHeight;
 
@@ -165,7 +231,9 @@ export function computeLayout(width: number, height: number): Layout {
     headerHeight + Math.max(0, availableHeight - boardHeight) / 2,
   );
 
-  const headerCenterX = Math.round(width / 2);
+  const pauseButtonX = width - SCREEN_MARGIN - CORNER_BUTTON_SIZE / 2;
+  const resetButtonX = pauseButtonX - CORNER_BUTTON_SIZE - CORNER_BUTTON_GAP;
+  const cornerButtonY = SCREEN_MARGIN + CORNER_BUTTON_SIZE / 2;
 
   return {
     width,
@@ -184,5 +252,18 @@ export function computeLayout(width: number, height: number): Layout {
     hintCenterX: headerCenterX,
     hintBottom: height - SCREEN_MARGIN,
     hintFontSize,
+    showControls,
+    controlsCenterX: headerCenterX,
+    controlsCenterY: Math.round(height - SCREEN_MARGIN - buttonSize / 2),
+    controlsButtonSize: Math.round(buttonSize),
+    controlsGap: CONTROL_GAP,
+    showPauseButton: hasTouch,
+    pauseButtonSize: CORNER_BUTTON_SIZE,
+    pauseButtonX: Math.round(pauseButtonX),
+    pauseButtonY: Math.round(cornerButtonY),
+    showResetButton: hasTouch,
+    resetButtonSize: CORNER_BUTTON_SIZE,
+    resetButtonX: Math.round(resetButtonX),
+    resetButtonY: Math.round(cornerButtonY),
   };
 }
