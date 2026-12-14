@@ -1,15 +1,7 @@
-// --- Экран -----------------------------------------------------------
-
-export const GAME_WIDTH = 960;
-export const GAME_HEIGHT = 640;
-
 // --- Параметры игрового поля -----------------------------------------
 
 export const COLS = 10;
 export const ROWS = 20;
-export const CELL_SIZE = 32;
-export const BOARD_X = (GAME_WIDTH - COLS * CELL_SIZE) / 2; // 320 — доска по центру экрана
-export const BOARD_Y = (GAME_HEIGHT - ROWS * CELL_SIZE) / 2; // 0
 
 // --- Темп игры -------------------------------------------------------
 

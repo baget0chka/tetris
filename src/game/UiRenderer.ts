@@ -1,9 +1,6 @@
 import Phaser from "phaser";
-import {
-  BOARD_X,
-  PHASE_2_AUTO_DROP_ROW,
-  PHASE_2_SPEEDUP,
-} from "./constants";
+import { PHASE_2_AUTO_DROP_ROW, PHASE_2_SPEEDUP } from "./constants";
+import { Layout, SCREEN_MARGIN, UI_FONT_SIZE } from "./layout";
 
 // --- Цвета и размеры интерфейса --------------------------------------
 
@@ -21,11 +18,39 @@ const PHASE_2_TEXT_COLOR = "#fbbf24";
 const PHASE_2_PANEL_COLOR = 0x334155;
 const PHASE_2_HINT_COLOR = "#cbd5e1";
 
+const FONT_FAMILY = "system-ui, sans-serif";
+
+/** Текст подсказки по управлению (число строк = HINT_LINE_COUNT в layout). */
+const HINT_TEXT =
+  "A / D — движение\n" +
+  "W — поворот\n" +
+  "S — падение быстрее\n" +
+  "Пробел — сброс вниз\n" +
+  "P / Esc — пауза\n" +
+  "R / Enter — заново";
+
+/** Базовые размеры панелей при масштабе 1. */
+const GAME_OVER_PANEL = { width: 380, height: 200 };
+const PAUSE_PANEL = { width: 300, height: 140 };
+const PHASE_2_PANEL = { width: 400, height: 240 };
+
+/** Вертикальные позиции строк панели как доля от её высоты. */
+const GAME_OVER_ROWS = { title: -0.28, score: -0.05, hint: 0.22 };
+const PAUSE_ROWS = { title: -0.25, hint: 0.18 };
+const PHASE_2_ROWS = { title: -0.35, body: -0.02, hint: 0.33 };
+
+type FontSizer = (size: number) => number;
+
 /**
  * Статичные элементы интерфейса: заголовок, счёт, подсказка
  * по управлению, панели «Игра окончена», «Пауза» и «Фаза 2».
+ *
+ * Раскладка берётся из Layout: на широких экранах элементы стоят в левой
+ * колонке, на телефонах — вертикально (заголовок сверху, подсказка снизу).
+ * При изменении размера окна элементы пересобираются методом rebuild().
  */
 export class UiRenderer {
+  private objects: Phaser.GameObjects.GameObject[] = [];
   private scoreText!: Phaser.GameObjects.Text;
   private phaseText!: Phaser.GameObjects.Text;
   private gameOverPanel!: Phaser.GameObjects.Rectangle;
@@ -40,152 +65,209 @@ export class UiRenderer {
   private phase2Body!: Phaser.GameObjects.Text;
   private phase2Hint!: Phaser.GameObjects.Text;
 
-  constructor(private readonly scene: Phaser.Scene) {
-    this.createUi();
+  constructor(private readonly scene: Phaser.Scene) {}
+
+  /** Пересобирает элементы интерфейса под новый макет. */
+  rebuild(layout: Layout): void {
+    this.clear();
+    this.createUi(layout);
   }
 
-  private createUi(): void {
-    const { width, height } = this.scene.scale;
-    const panelX = BOARD_X / 2; // центр левой панели
+  private clear(): void {
+    for (const obj of this.objects) {
+      obj.destroy();
+    }
+    this.objects = [];
+  }
 
-    this.scene.add
-      .text(panelX, 40, "ТЕТРИС", {
-        fontFamily: "system-ui, sans-serif",
-        fontSize: "34px",
-        color: TITLE_COLOR,
-      })
-      .setOrigin(0.5, 0);
+  private track<T extends Phaser.GameObjects.GameObject>(obj: T): T {
+    this.objects.push(obj);
+    return obj;
+  }
 
-    this.scoreText = this.scene.add
-      .text(panelX, 120, "СЧЁТ: 0", {
-        fontFamily: "system-ui, sans-serif",
-        fontSize: "22px",
-        color: TEXT_COLOR,
-      })
-      .setOrigin(0.5, 0);
+  private createUi(layout: Layout): void {
+    const font: FontSizer = (size) => Math.round(size * layout.uiScale);
 
-    this.phaseText = this.scene.add
-      .text(panelX, 160, "ФАЗА 2", {
-        fontFamily: "system-ui, sans-serif",
-        fontSize: "22px",
-        color: PHASE_2_TEXT_COLOR,
-      })
-      .setOrigin(0.5, 0)
-      .setVisible(false);
+    // Заголовок, счёт и метка фазы.
+    this.track(
+      this.scene.add
+        .text(layout.headerCenterX, layout.titleY, "ТЕТРИС", {
+          fontFamily: FONT_FAMILY,
+          fontSize: `${font(UI_FONT_SIZE.title)}px`,
+          color: TITLE_COLOR,
+        })
+        .setOrigin(0.5, 0),
+    );
 
-    this.scene.add
-      .text(
-        panelX,
-        height - 16,
-        "A / D — движение\nW — поворот\nS — падение быстрее\nПробел — сброс вниз\nP / Esc — пауза\nR / Enter — заново",
-        {
-          fontFamily: "system-ui, sans-serif",
-          fontSize: "16px",
+    this.scoreText = this.track(
+      this.scene.add
+        .text(layout.headerCenterX, layout.scoreY, "СЧЁТ: 0", {
+          fontFamily: FONT_FAMILY,
+          fontSize: `${font(UI_FONT_SIZE.score)}px`,
+          color: TEXT_COLOR,
+        })
+        .setOrigin(0.5, 0),
+    );
+
+    this.phaseText = this.track(
+      this.scene.add
+        .text(layout.headerCenterX, layout.phaseY, "ФАЗА 2", {
+          fontFamily: FONT_FAMILY,
+          fontSize: `${font(UI_FONT_SIZE.phase)}px`,
+          color: PHASE_2_TEXT_COLOR,
+        })
+        .setOrigin(0.5, 0)
+        .setVisible(false),
+    );
+
+    // Подсказка по управлению.
+    this.track(
+      this.scene.add
+        .text(layout.hintCenterX, layout.hintBottom, HINT_TEXT, {
+          fontFamily: FONT_FAMILY,
+          fontSize: `${Math.round(layout.hintFontSize)}px`,
           color: HINT_COLOR,
           backgroundColor: HINT_BACKGROUND_COLOR,
           padding: { x: 14, y: 10 },
           align: "center",
-        },
-      )
-      .setOrigin(0.5, 1);
-
-    // Панель «Игра окончена» (скрыта до конца игры).
-    const cx = width / 2;
-    const cy = height / 2;
-
-    this.gameOverPanel = this.scene.add.rectangle(
-      cx,
-      cy,
-      380,
-      200,
-      GAME_OVER_PANEL_COLOR,
+        })
+        .setOrigin(0.5, 1),
     );
-    this.gameOverTitle = this.scene.add
-      .text(cx, cy - 55, "ИГРА ОКОНЧЕНА", {
-        fontFamily: "system-ui, sans-serif",
-        fontSize: "28px",
-        color: GAME_OVER_TITLE_COLOR,
-      })
-      .setOrigin(0.5);
-    this.gameOverScoreText = this.scene.add
-      .text(cx, cy - 10, "Счёт: 0", {
-        fontFamily: "system-ui, sans-serif",
-        fontSize: "22px",
-        color: TEXT_COLOR,
-      })
-      .setOrigin(0.5);
-    this.gameOverHint = this.scene.add
-      .text(cx, cy + 45, "R или Enter — начать заново", {
-        fontFamily: "system-ui, sans-serif",
-        fontSize: "16px",
-        color: GAME_OVER_HINT_COLOR,
-      })
-      .setOrigin(0.5);
+
+    this.createGameOver(layout, font);
+    this.createPause(layout, font);
+    this.createPhase2(layout, font);
+  }
+
+  private createGameOver(layout: Layout, font: FontSizer): void {
+    const cx = layout.width / 2;
+    const cy = layout.height / 2;
+    const width = Math.min(
+      GAME_OVER_PANEL.width * layout.uiScale,
+      layout.width - SCREEN_MARGIN * 2,
+    );
+    const height = GAME_OVER_PANEL.height * layout.uiScale;
+
+    this.gameOverPanel = this.track(
+      this.scene.add.rectangle(cx, cy, width, height, GAME_OVER_PANEL_COLOR),
+    );
+    this.gameOverTitle = this.track(
+      this.scene.add
+        .text(cx, cy + height * GAME_OVER_ROWS.title, "ИГРА ОКОНЧЕНА", {
+          fontFamily: FONT_FAMILY,
+          fontSize: `${font(UI_FONT_SIZE.gameOverTitle)}px`,
+          color: GAME_OVER_TITLE_COLOR,
+        })
+        .setOrigin(0.5),
+    );
+    this.gameOverScoreText = this.track(
+      this.scene.add
+        .text(cx, cy + height * GAME_OVER_ROWS.score, "Счёт: 0", {
+          fontFamily: FONT_FAMILY,
+          fontSize: `${font(UI_FONT_SIZE.gameOverScore)}px`,
+          color: TEXT_COLOR,
+        })
+        .setOrigin(0.5),
+    );
+    this.gameOverHint = this.track(
+      this.scene.add
+        .text(
+          cx,
+          cy + height * GAME_OVER_ROWS.hint,
+          "R или Enter — начать заново",
+          {
+            fontFamily: FONT_FAMILY,
+            fontSize: `${font(UI_FONT_SIZE.gameOverHint)}px`,
+            color: GAME_OVER_HINT_COLOR,
+          },
+        )
+        .setOrigin(0.5),
+    );
 
     this.setGameOverVisible(false);
+  }
 
-    // Панель «Пауза» (скрыта до нажатия P / Esc).
-    this.pausePanel = this.scene.add.rectangle(
-      cx,
-      cy,
-      300,
-      140,
-      PAUSE_PANEL_COLOR,
+  private createPause(layout: Layout, font: FontSizer): void {
+    const cx = layout.width / 2;
+    const cy = layout.height / 2;
+    const width = Math.min(
+      PAUSE_PANEL.width * layout.uiScale,
+      layout.width - SCREEN_MARGIN * 2,
     );
-    this.pauseTitle = this.scene.add
-      .text(cx, cy - 35, "ПАУЗА", {
-        fontFamily: "system-ui, sans-serif",
-        fontSize: "32px",
-        color: PAUSE_TITLE_COLOR,
-      })
-      .setOrigin(0.5);
-    this.pauseHint = this.scene.add
-      .text(cx, cy + 25, "P или Esc — продолжить", {
-        fontFamily: "system-ui, sans-serif",
-        fontSize: "16px",
-        color: PAUSE_HINT_COLOR,
-      })
-      .setOrigin(0.5);
+    const height = PAUSE_PANEL.height * layout.uiScale;
+
+    this.pausePanel = this.track(
+      this.scene.add.rectangle(cx, cy, width, height, PAUSE_PANEL_COLOR),
+    );
+    this.pauseTitle = this.track(
+      this.scene.add
+        .text(cx, cy + height * PAUSE_ROWS.title, "ПАУЗА", {
+          fontFamily: FONT_FAMILY,
+          fontSize: `${font(UI_FONT_SIZE.pauseTitle)}px`,
+          color: PAUSE_TITLE_COLOR,
+        })
+        .setOrigin(0.5),
+    );
+    this.pauseHint = this.track(
+      this.scene.add
+        .text(cx, cy + height * PAUSE_ROWS.hint, "P или Esc — продолжить", {
+          fontFamily: FONT_FAMILY,
+          fontSize: `${font(UI_FONT_SIZE.pauseHint)}px`,
+          color: PAUSE_HINT_COLOR,
+        })
+        .setOrigin(0.5),
+    );
 
     this.setPauseVisible(false);
+  }
 
-    // Панель «Фаза 2» (скрыта до перехода во вторую фазу).
-    this.phase2Panel = this.scene.add.rectangle(
-      cx,
-      cy,
-      400,
-      240,
-      PHASE_2_PANEL_COLOR,
+  private createPhase2(layout: Layout, font: FontSizer): void {
+    const cx = layout.width / 2;
+    const cy = layout.height / 2;
+    const width = Math.min(
+      PHASE_2_PANEL.width * layout.uiScale,
+      layout.width - SCREEN_MARGIN * 2,
     );
-    this.phase2Title = this.scene.add
-      .text(cx, cy - 85, "ФАЗА 2", {
-        fontFamily: "system-ui, sans-serif",
-        fontSize: "32px",
-        color: PAUSE_TITLE_COLOR,
-      })
-      .setOrigin(0.5);
-    this.phase2Body = this.scene.add
-      .text(
-        cx,
-        cy - 5,
-        `Фигуры падают в ${PHASE_2_SPEEDUP} раза быстрее.\n` +
-          `Дойдя до ${PHASE_2_AUTO_DROP_ROW}-й линии сверху,\n` +
-          "фигура сразу сбрасывается вниз.",
-        {
-          fontFamily: "system-ui, sans-serif",
-          fontSize: "18px",
-          color: TEXT_COLOR,
-          align: "center",
-        },
-      )
-      .setOrigin(0.5);
-    this.phase2Hint = this.scene.add
-      .text(cx, cy + 80, "Пробел — продолжить", {
-        fontFamily: "system-ui, sans-serif",
-        fontSize: "16px",
-        color: PHASE_2_HINT_COLOR,
-      })
-      .setOrigin(0.5);
+    const height = PHASE_2_PANEL.height * layout.uiScale;
+
+    this.phase2Panel = this.track(
+      this.scene.add.rectangle(cx, cy, width, height, PHASE_2_PANEL_COLOR),
+    );
+    this.phase2Title = this.track(
+      this.scene.add
+        .text(cx, cy + height * PHASE_2_ROWS.title, "ФАЗА 2", {
+          fontFamily: FONT_FAMILY,
+          fontSize: `${font(UI_FONT_SIZE.phase2Title)}px`,
+          color: PAUSE_TITLE_COLOR,
+        })
+        .setOrigin(0.5),
+    );
+    this.phase2Body = this.track(
+      this.scene.add
+        .text(
+          cx,
+          cy + height * PHASE_2_ROWS.body,
+          `Фигуры падают в ${PHASE_2_SPEEDUP} раза быстрее.\n` +
+            `Дойдя до ${PHASE_2_AUTO_DROP_ROW}-й линии сверху,\n` +
+            "фигура сразу сбрасывается вниз.",
+          {
+            fontFamily: FONT_FAMILY,
+            fontSize: `${font(UI_FONT_SIZE.phase2Body)}px`,
+            color: TEXT_COLOR,
+            align: "center",
+          },
+        )
+        .setOrigin(0.5),
+    );
+    this.phase2Hint = this.track(
+      this.scene.add
+        .text(cx, cy + height * PHASE_2_ROWS.hint, "Пробел — продолжить", {
+          fontFamily: FONT_FAMILY,
+          fontSize: `${font(UI_FONT_SIZE.phase2Hint)}px`,
+          color: PHASE_2_HINT_COLOR,
+        })
+        .setOrigin(0.5),
+    );
 
     this.setPhase2DialogVisible(false);
   }

@@ -3,6 +3,7 @@ import { Board } from "./Board";
 import { BoardRenderer } from "./BoardRenderer";
 import { UiRenderer } from "./UiRenderer";
 import { InputController } from "./InputController";
+import { computeLayout } from "./layout";
 import { createPiece, resetPieceBag } from "./PieceFactory";
 import { ActivePiece, rotateClockwise } from "./tetrominoes";
 import {
@@ -55,6 +56,9 @@ export class GameScene extends Phaser.Scene {
     this.boardRenderer = new BoardRenderer(this);
     this.uiRenderer = new UiRenderer(this);
 
+    // Первичная раскладка под текущий размер окна.
+    this.rebuildLayout(this.scale.width, this.scale.height);
+
     this.inputController = new InputController(this, {
       onMove: (direction) => this.movePiece(direction),
       onRotate: () => this.rotatePiece(),
@@ -64,7 +68,46 @@ export class GameScene extends Phaser.Scene {
       onClosePhase2Dialog: () => this.closePhase2Dialog(),
     });
 
+    // При изменении размера окна/экрана пересобираем макет.
+    this.scale.on("resize", this.handleResize, this);
+    this.events.once("shutdown", () => {
+      this.scale.off("resize", this.handleResize, this);
+    });
+
     this.spawnPiece();
+  }
+
+  private handleResize(gameSize: Phaser.Structs.Size): void {
+    this.rebuildLayout(gameSize.width, gameSize.height);
+  }
+
+  /**
+   * Пересобирает доску и интерфейс под новый размер экрана и
+   * восстанавливает текущее состояние (счёт, панели, фазу).
+   */
+  private rebuildLayout(width: number, height: number): void {
+    const layout = computeLayout(width, height);
+    this.boardRenderer.rebuild(layout);
+    this.uiRenderer.rebuild(layout);
+    this.boardRenderer.draw(this.board, this.piece);
+    this.syncUi();
+  }
+
+  /** Приводит интерфейс в соответствие с текущим состоянием игры. */
+  private syncUi(): void {
+    this.uiRenderer.setScore(this.board.score);
+
+    if (this.isPhase2) this.uiRenderer.showPhase2();
+    else this.uiRenderer.hidePhase2();
+
+    if (this.isGameOver) this.uiRenderer.showGameOver(this.board.score);
+    else this.uiRenderer.hideGameOver();
+
+    if (this.isPaused) this.uiRenderer.showPause();
+    else this.uiRenderer.hidePause();
+
+    if (this.isPhase2DialogOpen) this.uiRenderer.showPhase2Dialog();
+    else this.uiRenderer.hidePhase2Dialog();
   }
 
   update(_time: number, delta: number): void {
