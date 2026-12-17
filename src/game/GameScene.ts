@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { track } from "../analytics";
 import { Board } from "./Board";
 import { BoardRenderer } from "./BoardRenderer";
 import { UiRenderer } from "./UiRenderer";
@@ -300,9 +301,11 @@ export class GameScene extends Phaser.Scene {
       // Фаза 3 важнее: если одним ходом перескочили оба порога, берём её.
       if (this.phase < 3 && this.board.score >= PHASE_3_SCORE) {
         this.phase = 3;
+        track("phase_3_reached");
         this.openPhaseDialog();
       } else if (this.phase < 2 && this.board.score >= PHASE_2_SCORE) {
         this.phase = 2;
+        track("phase_2_reached");
         this.openPhaseDialog();
       }
     }
@@ -323,15 +326,29 @@ export class GameScene extends Phaser.Scene {
 
   // --- Конец игры и рестарт -------------------------------------------
 
+  private trackAttemptFinish(reason: "loss" | "manual_restart"): void {
+    track("attempt_finished", {
+      score: this.board.score,
+      end_phase: String(this.phase),
+      end_reason: reason,
+    });
+  }
+
   private gameOver(): void {
+    if (this.isGameOver) return;
     this.isGameOver = true;
     this.piece = null;
+    this.trackAttemptFinish("loss");
+    track("game_over");
 
     this.uiRenderer.showGameOver(this.board.score);
     this.boardRenderer.draw(this.board, null);
   }
 
   private restart(): void {
+    const afterLoss = this.isGameOver;
+    if (!afterLoss) this.trackAttemptFinish("manual_restart");
+
     this.board.reset();
     resetPieceBag();
     this.isGameOver = false;
@@ -351,5 +368,6 @@ export class GameScene extends Phaser.Scene {
     this.uiRenderer.hidePhaseDialog();
 
     this.spawnPiece();
+    if (afterLoss) track("restart_after_loss");
   }
 }
