@@ -1,5 +1,6 @@
 type Params = Record<string, string | number | boolean>;
 type Goal =
+  | "game_start"
   | "phase_2_reached"
   | "phase_3_reached"
   | "game_over"

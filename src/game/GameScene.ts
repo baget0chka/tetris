@@ -94,6 +94,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.spawnPiece();
+    track("game_start");
   }
 
   /**
@@ -369,5 +370,6 @@ export class GameScene extends Phaser.Scene {
 
     this.spawnPiece();
     if (afterLoss) track("restart_after_loss");
+    track("game_start");
   }
 }
